@@ -29,110 +29,138 @@ interface RawAiPoseItem {
 }
 
 const FACELESS_STYLE_PROMPT =
-  "clean modern faceless flat cel-shaded digital fashion illustration on pure solid white background, smooth featureless warm skin face with no eyes no nose no mouth no eyebrows, soft subtle jaw and neck shading, crisp layered hair highlights, realistic graceful hands and natural tailored clothing folds, warm neutral editorial color palette, App Store posing guide illustration style, no text, no watermark";
+  "clean modern faceless flat cel-shaded digital fashion illustration on pure solid white background, smooth featureless warm skin face with no eyes no nose no mouth no eyebrows, soft subtle jaw and neck shading, crisp layered hair highlights, realistic graceful hands and natural clothing folds, warm neutral Scandinavian editorial color palette, minimalist posing guide illustration, no text, no watermark";
 
-function buildPollinationsUrl(
+async function discoverGeminiImageModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    return (data.models ?? [])
+      .filter(
+        (m) =>
+          m.name &&
+          /image/i.test(m.name) &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent")
+      )
+      .map((m) => m.name!.replace(/^models\//, ""))
+      .sort()
+      .reverse()
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
+export async function generateLivePoseImage(
   prompt: string,
-  style: "faceless_illustration" | "editorial_photo",
-  seed: number
-): string {
+  style: "faceless_illustration" | "editorial_photo"
+): Promise<{ dataUrl: string | null; engine?: "huggingface" | "gemini"; error?: string }> {
   const fullPrompt =
     style === "faceless_illustration"
       ? `${FACELESS_STYLE_PROMPT}, ${prompt}, vertical 3:4 portrait framing`
-      : `${prompt}, editorial photography reference, natural skin texture, warm gallery aesthetic, magazine composition, soft studio or natural daylight`;
-  const safePrompt = encodeURIComponent(fullPrompt);
-  return `https://image.pollinations.ai/prompt/${safePrompt}?model=flux&width=768&height=1024&nologo=true&seed=${seed}`;
-}
+      : `${prompt}, editorial photography pose reference, natural lighting, warm gallery aesthetic, clean vertical 3:4 composition, no text`;
 
-async function generateGeminiImageDataUrl(
-  prompt: string,
-  style: "faceless_illustration" | "editorial_photo"
-): Promise<string | null> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
+  let lastError: string | undefined;
 
-  const fullPrompt =
-    style === "faceless_illustration"
-      ? `Create a vertical 3:4 portrait illustration. ${FACELESS_STYLE_PROMPT}. Subject & pose: ${prompt}`
-      : `Create a vertical 3:4 editorial photography pose reference. ${prompt}, warm natural lighting, clean editorial composition, no text.`;
-
-  const imageModels = [
-    "gemini-2.5-flash-image-preview",
-    "gemini-2.5-flash-image",
-    "gemini-2.0-flash-exp-image-generation",
-  ];
-
-  for (const model of imageModels) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
+  // 1. Hugging Face Free Tier (FLUX.1-schnell via current router.huggingface.co)
+  const hfToken = process.env.HUGGINGFACE_API_KEY?.trim();
+  if (hfToken) {
+    const hfEndpoints = [
+      "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
+      "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell",
+    ];
+    for (const url of hfEndpoints) {
+      try {
+        const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Authorization: `Bearer ${hfToken}`,
+            "Content-Type": "application/json",
+            Accept: "image/jpeg",
+          },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: fullPrompt }] }],
-            generationConfig: {
-              responseModalities: ["IMAGE", "TEXT"],
+            inputs: fullPrompt,
+            parameters: {
+              width: 768,
+              height: 1024,
+              num_inference_steps: 4,
             },
           }),
-          signal: AbortSignal.timeout(16000),
+          signal: AbortSignal.timeout(22000),
+        });
+        if (!res.ok) {
+          const msg = await res.text().catch(() => "");
+          lastError = `Hugging Face HTTP ${res.status}: ${msg.slice(0, 120)}`;
+          console.error(lastError);
+          continue;
         }
-      );
-      if (!res.ok) continue;
-      const json = (await res.json()) as {
-        candidates?: {
-          content?: {
-            parts?: { inlineData?: { mimeType?: string; data?: string } }[];
-          };
-        }[];
-      };
-      const parts = json.candidates?.[0]?.content?.parts ?? [];
-      const imgPart = parts.find((p) => p.inlineData?.data);
-      if (imgPart?.inlineData?.data) {
-        const mime = imgPart.inlineData.mimeType || "image/png";
-        return `data:${mime};base64,${imgPart.inlineData.data}`;
+        const contentType = res.headers.get("content-type") || "image/jpeg";
+        if (!contentType.startsWith("image/")) continue;
+        const buffer = await res.arrayBuffer();
+        const base64 = Buffer.from(buffer).toString("base64");
+        return { dataUrl: `data:${contentType};base64,${base64}`, engine: "huggingface" };
+      } catch (err) {
+        lastError = `Hugging Face: ${err instanceof Error ? err.message : "timeout"}`;
+        console.error(lastError);
       }
-    } catch {
-      continue;
     }
   }
-  return null;
-}
 
-async function generateHuggingFacePhotoDataUrl(
-  prompt: string,
-  style: "faceless_illustration" | "editorial_photo"
-): Promise<string | null> {
-  const token = process.env.HUGGINGFACE_API_KEY?.trim();
-  if (!token) return null;
-
-  const inputs =
-    style === "faceless_illustration"
-      ? `${FACELESS_STYLE_PROMPT}, ${prompt}`
-      : `${prompt}, editorial photography pose reference, natural lighting, clean composition`;
-
-  try {
-    const res = await fetch(
-      "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ inputs }),
-        signal: AbortSignal.timeout(18000),
+  // 2. Gemini Native Image Generation (auto-discovered on GEMINI_API_KEY)
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (geminiKey) {
+    const imageModels = await discoverGeminiImageModels(geminiKey);
+    for (const model of imageModels) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `Create a vertical 3:4 image. ${fullPrompt}` }] }],
+              generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+            }),
+            signal: AbortSignal.timeout(16000),
+          }
+        );
+        if (!res.ok) {
+          const msg = await res.text().catch(() => "");
+          lastError = `${model} HTTP ${res.status}: ${msg.slice(0, 120)}`;
+          continue;
+        }
+        const json = (await res.json()) as {
+          candidates?: {
+            content?: {
+              parts?: { inlineData?: { mimeType?: string; data?: string } }[];
+            };
+          }[];
+        };
+        const parts = json.candidates?.[0]?.content?.parts ?? [];
+        const imgPart = parts.find((p) => p.inlineData?.data);
+        if (imgPart?.inlineData?.data) {
+          const mime = imgPart.inlineData.mimeType || "image/png";
+          return { dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`, engine: "gemini" };
+        }
+      } catch (err) {
+        lastError = `${model}: ${err instanceof Error ? err.message : "error"}`;
       }
-    );
-
-    if (!res.ok) return null;
-    const arrayBuffer = await res.arrayBuffer();
-    const base64 = Buffer.from(arrayBuffer).toString("base64");
-    const contentType = res.headers.get("content-type") || "image/jpeg";
-    return `data:${contentType};base64,${base64}`;
-  } catch {
-    return null;
+    }
   }
+
+  return {
+    dataUrl: null,
+    error:
+      lastError ||
+      "Add a free HUGGINGFACE_API_KEY in Vercel to generate custom live FLUX illustrations (showing matched studio illustrations for now).",
+  };
 }
 
 async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
@@ -535,6 +563,8 @@ export async function generatePoseSuggestions(
 ): Promise<{
   suggestions: GeneratedPoseSuggestion[];
   provider: "gemini" | "local_preview";
+  imageEngine?: "huggingface" | "gemini" | "bundled";
+  imageNotice?: string;
   fallbackReason?: string;
 }> {
   const safeCount = Math.max(1, Math.min(6, Number(req.count) || 4));
@@ -543,6 +573,9 @@ export async function generatePoseSuggestions(
   const geminiResult = await callGeminiFreeTier(normalizedReq);
   const provider: "gemini" | "local_preview" = geminiResult.items ? "gemini" : "local_preview";
   const rawItems = geminiResult.items ?? buildLocalPreviewSuggestions(normalizedReq);
+
+  let usedEngine: "huggingface" | "gemini" | "bundled" = "bundled";
+  let imageNotice: string | undefined;
 
   const suggestions: GeneratedPoseSuggestion[] = await Promise.all(
     rawItems.slice(0, safeCount).map(async (item, index) => {
@@ -568,38 +601,27 @@ export async function generatePoseSuggestions(
           : pickArchetypeByKeywords(`${title} ${tags.join(" ")} ${req.shootType}`, index);
       const baseSvg = rawCleanSvg && pathCount >= 8 ? rawCleanSvg : EDITORIAL_SKETCHES[archetypeKey];
 
-      // Personalize the bottom storyboard caption on the SVG with this pose's framing
       const safeCaption = `${framing.toUpperCase().slice(0, 32)}`.replace(/[<>&"']/g, "");
       const sanitizedSvg = safeCaption
         ? baseSvg.replace(/(<text[^>]*>)[^<]*(<\/text>)/i, `$1${safeCaption}$2`)
         : baseSvg;
 
-      let imageUrl: string | null = null;
-      if (normalizedReq.visualStyle === "sketch") {
-        // Instant built-in faceless cel-shaded editorial illustration (zero wait, 100% free)
-        imageUrl = POSE_ILLUSTRATIONS[archetypeKey];
-      } else if (
+      const promptText =
+        item.imagePrompt?.trim() ||
+        `${title}, ${req.shootType}, ${req.setting}, ${req.vibe}`;
+
+      let imageUrl: string | null = POSE_ILLUSTRATIONS[archetypeKey];
+      if (
         normalizedReq.visualStyle === "faceless_illustration" ||
         normalizedReq.visualStyle === "editorial_photo"
       ) {
-        const promptText =
-          item.imagePrompt?.trim() ||
-          `${title}, ${req.shootType}, ${req.setting}, ${req.vibe}`;
-        const geminiImg = await generateGeminiImageDataUrl(
-          promptText,
-          normalizedReq.visualStyle
-        );
-        const hfImg = geminiImg
-          ? null
-          : await generateHuggingFacePhotoDataUrl(promptText, normalizedReq.visualStyle);
-        imageUrl =
-          geminiImg ||
-          hfImg ||
-          buildPollinationsUrl(
-            promptText,
-            normalizedReq.visualStyle,
-            Date.now() + index * 37
-          );
+        const live = await generateLivePoseImage(promptText, normalizedReq.visualStyle);
+        if (live.dataUrl) {
+          imageUrl = live.dataUrl;
+          if (live.engine) usedEngine = live.engine;
+        } else if (live.error && !imageNotice) {
+          imageNotice = live.error;
+        }
       }
 
       return {
@@ -610,6 +632,7 @@ export async function generatePoseSuggestions(
         lighting,
         tags,
         imageUrl,
+        imagePrompt: promptText,
         svgSketch: sanitizedSvg,
         source: normalizedReq.visualStyle === "sketch" ? "ai_sketch" : "ai_photo",
       };
@@ -619,6 +642,8 @@ export async function generatePoseSuggestions(
   return {
     suggestions,
     provider,
+    imageEngine: usedEngine,
+    imageNotice,
     fallbackReason: provider === "local_preview" ? geminiResult.reason : undefined,
   };
 }

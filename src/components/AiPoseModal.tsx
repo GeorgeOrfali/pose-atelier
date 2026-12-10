@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, X, Check, Loader2, Wand2, EyeOff } from "lucide-react";
+import { Sparkles, X, Check, Loader2, Wand2, EyeOff, RefreshCw } from "lucide-react";
 import { getDictionary } from "@/lib/i18n";
 import type { GeneratedPoseSuggestion, Language } from "@/lib/types";
 import { PoseVisual } from "./PoseVisual";
@@ -52,6 +52,8 @@ export function AiPoseModal({
   const [saving, setSaving] = useState(false);
   const [provider, setProvider] = useState<"gemini" | "local_preview" | null>(null);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
+  const [regenIndex, setRegenIndex] = useState<number | null>(null);
   const [results, setResults] = useState<GeneratedPoseSuggestion[]>([]);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [saveToLibrary, setSaveToLibrary] = useState(true);
@@ -81,11 +83,13 @@ export function AiPoseModal({
       const data = (await res.json()) as {
         suggestions: GeneratedPoseSuggestion[];
         provider: "gemini" | "local_preview";
+        imageNotice?: string;
         fallbackReason?: string;
       };
       setResults(data.suggestions);
       setProvider(data.provider);
       setFallbackReason(data.fallbackReason ?? null);
+      setImageNotice(data.imageNotice ?? null);
       setSelectedIndices(new Set(data.suggestions.map((_, i) => i)));
     } catch {
       setError("Could not generate pose ideas. Please try again.");
@@ -101,6 +105,34 @@ export function AiPoseModal({
       else next.add(idx);
       return next;
     });
+  }
+
+  async function handleRegenerateImage(e: React.MouseEvent, idx: number) {
+    e.stopPropagation();
+    const pose = results[idx];
+    if (!pose) return;
+    setRegenIndex(idx);
+    setImageNotice(null);
+    try {
+      const res = await fetch("/api/ai/pose-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: pose.imagePrompt || `${pose.title}, ${pose.clientCue}`,
+          style: visualStyle === "editorial_photo" ? "editorial_photo" : "faceless_illustration",
+        }),
+      });
+      const data = (await res.json()) as { imageUrl?: string; error?: string };
+      if (!res.ok || !data.imageUrl) {
+        setImageNotice(data.error || "Could not regenerate image.");
+        return;
+      }
+      setResults((prev) =>
+        prev.map((item, i) => (i === idx ? { ...item, imageUrl: data.imageUrl! } : item))
+      );
+    } finally {
+      setRegenIndex(null);
+    }
   }
 
   async function handleConfirm() {
@@ -304,21 +336,28 @@ export function AiPoseModal({
           </form>
 
           {provider && (
-            <div
-              className={`rounded-xl px-4 py-2.5 text-xs border flex items-center gap-2 ${
-                provider === "gemini"
-                  ? "bg-[#EAF1EC] border-[#CFE0D4] text-[#355240]"
-                  : "bg-[#F9F2E4] border-[#EAE0C8] text-[#8B6120]"
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {provider === "gemini"
-                  ? t.ai.geminiAiBanner
-                  : fallbackReason
-                    ? `Fallback preview active (${fallbackReason})`
-                    : t.ai.localAiBanner}
-              </span>
+            <div className="space-y-2">
+              <div
+                className={`rounded-xl px-4 py-2.5 text-xs border flex items-center gap-2 ${
+                  provider === "gemini"
+                    ? "bg-[#EAF1EC] border-[#CFE0D4] text-[#355240]"
+                    : "bg-[#F9F2E4] border-[#EAE0C8] text-[#8B6120]"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {provider === "gemini"
+                    ? t.ai.geminiAiBanner
+                    : fallbackReason
+                      ? `Fallback preview active (${fallbackReason})`
+                      : t.ai.localAiBanner}
+                </span>
+              </div>
+              {imageNotice && (
+                <div className="rounded-xl px-4 py-2 text-xs border bg-[#F9F2E4] border-[#EAE0C8] text-[#8B6120]">
+                  {imageNotice}
+                </div>
+              )}
             </div>
           )}
 
@@ -343,16 +382,32 @@ export function AiPoseModal({
                         title={pose.title}
                         aspectClass="aspect-[4/4]"
                       />
-                      <button
-                        type="button"
-                        className={`absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center border transition-colors ${
-                          selected
-                            ? "bg-[#1C1917] text-white border-[#1C1917]"
-                            : "bg-white/90 text-transparent border-[#CFC6BA]"
-                        }`}
-                      >
-                        <Check className="w-4 h-4" />
-                      </button>
+                      <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                        {visualStyle !== "sketch" && (
+                          <button
+                            type="button"
+                            disabled={regenIndex === idx}
+                            onClick={(e) => handleRegenerateImage(e, idx)}
+                            title="Regenerate picture"
+                            className="h-7 px-2.5 rounded-full bg-white/95 hover:bg-white text-[#1C1917] border border-[#DDD5CA] inline-flex items-center gap-1 text-[11px] font-medium shadow-xs disabled:opacity-60"
+                          >
+                            <RefreshCw
+                              className={`w-3 h-3 ${regenIndex === idx ? "animate-spin" : ""}`}
+                            />
+                            {regenIndex === idx ? "..." : "Retry"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`w-7 h-7 rounded-full flex items-center justify-center border transition-colors ${
+                            selected
+                              ? "bg-[#1C1917] text-white border-[#1C1917]"
+                              : "bg-white/90 text-transparent border-[#CFC6BA]"
+                          }`}
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                      </div>
                       <div className="absolute bottom-2.5 left-2.5 flex flex-wrap gap-1">
                         {pose.tags.slice(0, 3).map((tag) => (
                           <span

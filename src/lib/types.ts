@@ -161,6 +161,7 @@ export interface GeneratedPoseSuggestion {
   lighting: string;
   tags: string[];
   imageUrl: string | null;
+  imagePrompt?: string;
   svgSketch: string;
   source: "ai_sketch" | "ai_photo";
 }
