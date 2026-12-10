@@ -64,6 +64,36 @@ async function generateHuggingFacePhotoDataUrl(prompt: string): Promise<string |
   }
 }
 
+async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    const candidates = (data.models ?? [])
+      .filter(
+        (m) =>
+          m.name &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          /gemini/i.test(m.name) &&
+          !/embedding|imagen|veo|tts|audio|robotics|computer-use/i.test(m.name)
+      )
+      .map((m) => m.name!.replace(/^models\//, ""));
+
+    // Prefer flash models first, sorted newest-version-looking first
+    const flash = candidates.filter((n) => /flash/i.test(n)).sort().reverse();
+    const other = candidates.filter((n) => !/flash/i.test(n)).sort().reverse();
+    return [...flash, ...other].slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
 async function callGeminiFreeTier(
   req: PoseGenerationRequest
 ): Promise<{ items: RawAiPoseItem[] | null; reason?: string; model?: string }> {
@@ -99,28 +129,27 @@ Return ONLY a valid JSON array (no markdown fences) where each object has:
   "sketchArchetype": "One of: over_shoulder | seated_window | editorial_walk | couples_embrace | collarbone_closeup | leaning_wall | stool_profile | couples_walk"
 }`;
 
-  const models = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"];
+  const tried = new Set<string>();
+  const initialModels = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
   let lastReason = "Gemini API request failed";
 
-  for (const model of models) {
-    try {
-      const generationConfig: Record<string, unknown> = {
-        temperature: 0.9,
-        maxOutputTokens: 2048,
-        responseMimeType: "application/json",
-      };
-      if (model.startsWith("gemini-2.5")) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      }
+  async function tryModel(model: string): Promise<RawAiPoseItem[] | null> {
+    if (tried.has(model)) return null;
+    tried.add(model);
 
+    try {
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey!)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig,
+            generationConfig: {
+              temperature: 0.9,
+              maxOutputTokens: 2048,
+              responseMimeType: "application/json",
+            },
           }),
           signal: AbortSignal.timeout(18000),
         }
@@ -130,28 +159,42 @@ Return ONLY a valid JSON array (no markdown fences) where each object has:
         const errText = await response.text().catch(() => "");
         lastReason = `${model} returned HTTP ${response.status}: ${errText.slice(0, 180)}`;
         console.error("Gemini error:", lastReason);
-        continue;
+        return null;
       }
+
       const json = (await response.json()) as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
       };
       const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!text) {
         lastReason = `${model} returned empty content`;
-        continue;
+        return null;
       }
 
       const cleaned = text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
       const parsed = JSON.parse(cleaned);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return { items: parsed as RawAiPoseItem[], model };
+        return parsed as RawAiPoseItem[];
       }
       lastReason = `${model} returned unexpected JSON format`;
+      return null;
     } catch (err) {
       lastReason = `${model}: ${err instanceof Error ? err.message : "request error"}`;
       console.error("Gemini exception:", lastReason);
-      continue;
+      return null;
     }
+  }
+
+  for (const model of initialModels) {
+    const items = await tryModel(model);
+    if (items) return { items, model };
+  }
+
+  // Auto-discover currently active Gemini models on this API key
+  const discovered = await discoverAvailableFlashModels(apiKey);
+  for (const model of discovered) {
+    const items = await tryModel(model);
+    if (items) return { items, model };
   }
 
   return { items: null, reason: lastReason };
