@@ -274,9 +274,11 @@ export function SettingsClient({ initialSettings, runtime }: SettingsClientProps
                 AI Photo Fallback
               </div>
               <p className="text-[#6E655E]">
-                {runtime.photoAiMode === "huggingface"
-                  ? "Hugging Face Free + Sketch"
-                  : "Pollinations Free + Sketch"}
+                {runtime.photoAiMode === "cloudflare"
+                  ? "Cloudflare FLUX Free (10k/day)"
+                  : runtime.photoAiMode === "huggingface"
+                    ? "Hugging Face Inference"
+                    : "Bundled Faceless Studio Pack"}
               </p>
             </div>
           </div>

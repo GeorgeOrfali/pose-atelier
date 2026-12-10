@@ -62,7 +62,7 @@ async function discoverGeminiImageModels(apiKey: string): Promise<string[]> {
 export async function generateLivePoseImage(
   prompt: string,
   style: "faceless_illustration" | "editorial_photo"
-): Promise<{ dataUrl: string | null; engine?: "huggingface" | "gemini"; error?: string }> {
+): Promise<{ dataUrl: string | null; engine?: "cloudflare" | "huggingface" | "gemini"; error?: string }> {
   const fullPrompt =
     style === "faceless_illustration"
       ? `${FACELESS_STYLE_PROMPT}, ${prompt}, vertical 3:4 portrait framing`
@@ -70,9 +70,65 @@ export async function generateLivePoseImage(
 
   const errors: string[] = [];
 
-  // 1. Hugging Face Free Tier via official InferenceClient (provider: "auto" routes to active Inference Providers)
+  // 1. Cloudflare Workers AI Free Tier (10,000 Neurons/day FREE forever, no credit card!)
+  const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const cfToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  if (cfAccountId && cfToken) {
+    try {
+      const res = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${cfToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            prompt: fullPrompt,
+            steps: 4,
+          }),
+          signal: AbortSignal.timeout(22000),
+        }
+      );
+
+      if (!res.ok) {
+        const msg = await res.text().catch(() => "");
+        const entry = `Cloudflare AI HTTP ${res.status}: ${msg.slice(0, 160)}`;
+        console.error(entry);
+        errors.push(entry);
+      } else {
+        const contentType = res.headers.get("content-type") || "";
+        if (contentType.startsWith("image/")) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          return {
+            dataUrl: `data:${contentType};base64,${buf.toString("base64")}`,
+            engine: "cloudflare",
+          };
+        }
+        const json = (await res.json()) as {
+          success?: boolean;
+          result?: { image?: string };
+          errors?: { message?: string }[];
+        };
+        if (json.result?.image) {
+          return {
+            dataUrl: `data:image/jpeg;base64,${json.result.image}`,
+            engine: "cloudflare",
+          };
+        }
+        const errMsg = json.errors?.[0]?.message || "Unexpected Cloudflare AI response";
+        errors.push(`Cloudflare AI: ${errMsg}`);
+      }
+    } catch (err) {
+      const entry = `Cloudflare AI: ${err instanceof Error ? err.message : "request failed"}`;
+      console.error(entry);
+      errors.push(entry);
+    }
+  }
+
+  // 2. Hugging Face Inference Providers (if user has HF credits/PRO)
   const hfToken = process.env.HUGGINGFACE_API_KEY?.trim();
-  if (hfToken) {
+  if (hfToken && !(cfAccountId && cfToken)) {
     const hf = new InferenceClient(hfToken);
     const hfModels = [
       "black-forest-labs/FLUX.1-schnell",
@@ -152,7 +208,7 @@ export async function generateLivePoseImage(
     dataUrl: null,
     error:
       errors[0] ||
-      "Add a free HUGGINGFACE_API_KEY in Vercel to generate custom live FLUX illustrations (showing matched studio illustrations for now).",
+      "Add free CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN (10,000 free Neurons/day, no card) in Vercel to generate live custom FLUX illustrations.",
   };
 }
 
@@ -556,7 +612,7 @@ export async function generatePoseSuggestions(
 ): Promise<{
   suggestions: GeneratedPoseSuggestion[];
   provider: "gemini" | "local_preview";
-  imageEngine?: "huggingface" | "gemini" | "bundled";
+  imageEngine?: "cloudflare" | "huggingface" | "gemini" | "bundled";
   imageNotice?: string;
   fallbackReason?: string;
 }> {
@@ -567,7 +623,7 @@ export async function generatePoseSuggestions(
   const provider: "gemini" | "local_preview" = geminiResult.items ? "gemini" : "local_preview";
   const rawItems = geminiResult.items ?? buildLocalPreviewSuggestions(normalizedReq);
 
-  let usedEngine: "huggingface" | "gemini" | "bundled" = "bundled";
+  let usedEngine: "cloudflare" | "huggingface" | "gemini" | "bundled" = "bundled";
   let imageNotice: string | undefined;
 
   const suggestions: GeneratedPoseSuggestion[] = await Promise.all(

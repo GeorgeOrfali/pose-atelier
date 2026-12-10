@@ -169,6 +169,6 @@ export interface GeneratedPoseSuggestion {
 export interface RuntimeStatus {
   storageMode: "supabase" | "local";
   aiMode: "gemini" | "local_preview";
-  photoAiMode: "huggingface" | "pollinations";
+  photoAiMode: "cloudflare" | "huggingface" | "bundled";
   hasEnvPassword: boolean;
 }

@@ -20,10 +20,17 @@ export function getRepository(): DataRepository {
 }
 
 export function getRuntimeStatus(): RuntimeStatus {
+  const hasCloudflare = Boolean(
+    process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim()
+  );
   return {
     storageMode: isSupabaseConfigured() ? "supabase" : "local",
     aiMode: process.env.GEMINI_API_KEY?.trim() ? "gemini" : "local_preview",
-    photoAiMode: process.env.HUGGINGFACE_API_KEY?.trim() ? "huggingface" : "pollinations",
+    photoAiMode: hasCloudflare
+      ? "cloudflare"
+      : process.env.HUGGINGFACE_API_KEY?.trim()
+        ? "huggingface"
+        : "bundled",
     hasEnvPassword: Boolean(process.env.STUDIO_PASSWORD?.trim()),
   };
 }
