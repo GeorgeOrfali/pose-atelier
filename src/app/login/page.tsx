@@ -26,6 +26,7 @@ export default function LoginPage() {
         (data: {
           authenticated?: boolean;
           runtime?: RuntimeStatus;
+          configError?: string;
           studio?: {
             studioName: string;
             tagline: string;
@@ -44,6 +45,9 @@ export default function LoginPage() {
             setLanguage(data.studio.defaultLanguage);
           }
           if (data.runtime) setRuntime(data.runtime);
+          if (data.configError) {
+            setError(`Database error: ${data.configError}`);
+          }
         }
       )
       .catch(() => {});
@@ -60,7 +64,12 @@ export default function LoginPage() {
         body: JSON.stringify({ password }),
       });
       if (!res.ok) {
-        setError(t.login.invalidError);
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status >= 500 && errData.error) {
+          setError(errData.error);
+        } else {
+          setError(t.login.invalidError);
+        }
         return;
       }
       router.push("/");

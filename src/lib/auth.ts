@@ -48,10 +48,18 @@ export function getEffectiveStudioPassword(settingsPassword: string): string {
 }
 
 export async function verifyStudioPassword(input: string): Promise<boolean> {
-  const repo = getRepository();
-  const settings = await repo.getSettings();
-  const expected = getEffectiveStudioPassword(settings.dashboardPassword);
-  const a = Buffer.from(input.trim(), "utf8");
+  const trimmedInput = input.trim();
+  let expected: string;
+
+  if (process.env.STUDIO_PASSWORD && process.env.STUDIO_PASSWORD.trim().length > 0) {
+    expected = process.env.STUDIO_PASSWORD.trim();
+  } else {
+    const repo = getRepository();
+    const settings = await repo.getSettings();
+    expected = settings.dashboardPassword || "studio1234";
+  }
+
+  const a = Buffer.from(trimmedInput, "utf8");
   const b = Buffer.from(expected, "utf8");
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);

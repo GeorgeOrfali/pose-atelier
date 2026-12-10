@@ -2,7 +2,9 @@ import fs from "fs/promises";
 import path from "path";
 import { NextResponse } from "next/server";
 
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
+const UPLOAD_DIR = process.env.VERCEL
+  ? path.join("/tmp", "pose-atelier-uploads")
+  : path.join(process.cwd(), "public", "uploads");
 
 const MIME_BY_EXT: Record<string, string> = {
   ".webp": "image/webp",

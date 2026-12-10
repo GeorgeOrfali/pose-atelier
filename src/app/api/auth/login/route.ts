@@ -8,33 +8,60 @@ import { getRepository, getRuntimeStatus } from "@/lib/storage";
 
 export async function GET() {
   const authenticated = await isPhotographerAuthenticated();
-  const repo = getRepository();
-  const settings = await repo.getSettings();
   const runtime = getRuntimeStatus();
 
-  return NextResponse.json({
-    authenticated,
-    runtime,
-    studio: {
-      studioName: settings.studioName,
-      tagline: settings.tagline,
-      logoUrl: settings.logoUrl,
-      defaultLanguage: settings.defaultLanguage,
-    },
-  });
+  try {
+    const repo = getRepository();
+    const settings = await repo.getSettings();
+    return NextResponse.json({
+      authenticated,
+      runtime,
+      studio: {
+        studioName: settings.studioName,
+        tagline: settings.tagline,
+        logoUrl: settings.logoUrl,
+        defaultLanguage: settings.defaultLanguage,
+      },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Database connection failed";
+    console.error("GET /api/auth/login settings error:", err);
+    return NextResponse.json({
+      authenticated,
+      runtime,
+      configError: msg,
+      studio: {
+        studioName: "Atelier Nord",
+        tagline: "Editorial Portrait & Storyboard Studio",
+        logoUrl: null,
+        defaultLanguage: "en",
+      },
+    });
+  }
 }
 
 export async function POST(request: Request) {
+  let password = "";
   try {
     const body = (await request.json()) as { password?: string };
-    const password = body.password ?? "";
+    password = body.password ?? "";
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  try {
     const ok = await verifyStudioPassword(password);
     if (!ok) {
       return NextResponse.json({ error: "Invalid password" }, { status: 401 });
     }
     await setPhotographerSession();
     return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Server error during sign-in";
+    console.error("POST /api/auth/login error:", err);
+    return NextResponse.json(
+      { error: `Connection error: ${msg}` },
+      { status: 500 }
+    );
   }
 }

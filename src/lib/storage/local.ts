@@ -29,9 +29,14 @@ interface LocalDatabase {
   shoots: Shoot[];
 }
 
-const DATA_DIR = path.join(process.cwd(), ".local-data");
+const IS_READONLY_FS = Boolean(process.env.VERCEL);
+const DATA_DIR = IS_READONLY_FS
+  ? path.join("/tmp", "pose-atelier-data")
+  : path.join(process.cwd(), ".local-data");
 const DB_PATH = path.join(DATA_DIR, "db.json");
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
+const UPLOAD_DIR = IS_READONLY_FS
+  ? path.join("/tmp", "pose-atelier-uploads")
+  : path.join(process.cwd(), "public", "uploads");
 
 function stripUndefined<T extends object>(obj: T): Partial<T> {
   const out: Partial<T> = {};
