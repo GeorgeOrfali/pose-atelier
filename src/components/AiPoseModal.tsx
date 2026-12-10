@@ -380,7 +380,7 @@ export function AiPoseModal({
                         imageUrl={pose.imageUrl}
                         svgSketch={pose.svgSketch}
                         title={pose.title}
-                        aspectClass="aspect-[4/4]"
+                        aspectClass="aspect-[4/5]"
                       />
                       <div className="absolute top-3 right-3 flex items-center gap-1.5">
                         {visualStyle !== "sketch" && (

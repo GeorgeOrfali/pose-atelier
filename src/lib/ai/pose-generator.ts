@@ -29,8 +29,24 @@ interface RawAiPoseItem {
   svgSketch?: string;
 }
 
-const FACELESS_STYLE_PROMPT =
-  "clean modern faceless flat cel-shaded digital fashion illustration on pure solid white background, smooth featureless warm skin face with no eyes no nose no mouth no eyebrows, soft subtle jaw and neck shading, crisp layered hair highlights, realistic graceful hands and natural clothing folds, warm neutral Scandinavian editorial color palette, minimalist posing guide illustration, no text, no watermark";
+const FACELESS_STYLE_PREFIX =
+  "minimalist faceless flat Adobe Illustrator vector portrait illustration, Etsy faceless portrait style, lineless clean digital vector art, completely blank smooth empty featureless skin face like a smooth blank mannequin oval with subtle chin and neck shadow only, crisp layered flat vector hair strands, clean tailored neutral clothing with crisp flat shaded fabric folds, realistic slender hands, centered editorial posing guide composition filling the frame, isolated on pure solid white #FFFFFF background";
+
+/**
+ * FLUX's T5 encoder activates facial features whenever words like "eyes", "smile",
+ * "mouth", "nose", "eyebrows", "beard", or "gaze" appear—even in negative prompts.
+ * Strip them so every generated portrait stays cleanly faceless.
+ */
+function sanitizeForFacelessFlux(raw: string): string {
+  return raw
+    .replace(
+      /\b(closed\s+eyes|open\s+eyes|eyes|eyelashes|eyebrows|brows|nose|mouth|lips|smile|smiling|laugh|laughing|gaze|gazing|staring|looking\s+into\s+each\s+other'?s\s+eyes|facial\s+expression|expression|beard|stubble|mustache|whiskers)\b/gi,
+      ""
+    )
+    .replace(/\s{2,}/g, " ")
+    .replace(/,\s*,/g, ",")
+    .trim();
+}
 
 async function discoverGeminiImageModels(apiKey: string): Promise<string[]> {
   try {
@@ -63,10 +79,11 @@ export async function generateLivePoseImage(
   prompt: string,
   style: "faceless_illustration" | "editorial_photo"
 ): Promise<{ dataUrl: string | null; engine?: "cloudflare" | "huggingface" | "gemini"; error?: string }> {
+  const cleanPose = style === "faceless_illustration" ? sanitizeForFacelessFlux(prompt) : prompt;
   const fullPrompt =
     style === "faceless_illustration"
-      ? `${FACELESS_STYLE_PROMPT}, ${prompt}, vertical 3:4 portrait framing`
-      : `${prompt}, editorial photography pose reference, natural lighting, warm gallery aesthetic, clean vertical 3:4 composition, no text`;
+      ? `${FACELESS_STYLE_PREFIX}, depicting: ${cleanPose}, waist-up or three-quarter vertical portrait framing, soft muted beige ivory sage charcoal palette, flat vector graphic illustration`
+      : `${prompt}, editorial photography pose reference, natural lighting, warm gallery aesthetic, clean vertical 3:4 composition`;
 
   const errors: string[] = [];
 
@@ -85,9 +102,9 @@ export async function generateLivePoseImage(
           },
           body: JSON.stringify({
             prompt: fullPrompt,
-            steps: 4,
+            steps: 6,
           }),
-          signal: AbortSignal.timeout(22000),
+          signal: AbortSignal.timeout(24000),
         }
       );
 
@@ -273,7 +290,7 @@ Return ONLY a valid JSON array (no markdown fences) where each object has:
   "framing": "Short framing label (e.g. 85MM CLOSE-UP, 50MM SEATED, 35MM FULL LENGTH)",
   "lighting": "e.g. 45° feathered window side-light",
   "tags": ["Tag1", "Tag2", "Tag3"],
-  "imagePrompt": "Clean English photography prompt describing the pose, framing, and lighting for visual reference",
+  "imagePrompt": "Short English pose description ONLY for a faceless vector illustration: describe body posture, head tilt angle, exact arm and hand placement, hairstyle, and simple muted neutral clothing (beige/ivory/charcoal/sage). NEVER mention eyes, smile, expression, beard, gaze, camera, lighting, room, or background.",
   "sketchArchetype": "One of: over_shoulder | seated_window | editorial_walk | couples_embrace | collarbone_closeup | leaning_wall | stool_profile | couples_walk"
 }`;
 
