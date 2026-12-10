@@ -16,17 +16,22 @@ export async function POST(request: Request) {
       subjectCount?: string;
       setting?: string;
       vibe?: string;
-      visualStyle?: "sketch" | "editorial_photo";
+      visualStyle?: "faceless_illustration" | "editorial_photo" | "sketch";
       language?: Language;
       count?: number;
     };
+
+    const visualStyle =
+      body.visualStyle === "editorial_photo" || body.visualStyle === "sketch"
+        ? body.visualStyle
+        : "faceless_illustration";
 
     const result = await generatePoseSuggestions({
       shootType: body.shootType?.trim() || "Portrait",
       subjectCount: body.subjectCount?.trim() || "1 person",
       setting: body.setting?.trim() || "",
       vibe: body.vibe?.trim() || "",
-      visualStyle: body.visualStyle === "editorial_photo" ? "editorial_photo" : "sketch",
+      visualStyle,
       language: body.language === "sv" ? "sv" : "en",
       count: Number(body.count) || 4,
     });

@@ -42,7 +42,9 @@ export function AiPoseModal({
   const [subjectCount, setSubjectCount] = useState(SUBJECT_OPTIONS[0]);
   const [setting, setSetting] = useState("");
   const [vibe, setVibe] = useState("");
-  const [visualStyle, setVisualStyle] = useState<"sketch" | "editorial_photo">("sketch");
+  const [visualStyle, setVisualStyle] = useState<
+    "faceless_illustration" | "editorial_photo" | "sketch"
+  >("faceless_illustration");
   const [count, setCount] = useState(4);
   const [poseLang, setPoseLang] = useState<Language>(defaultTargetLanguage ?? language);
 
@@ -242,17 +244,17 @@ export function AiPoseModal({
               <label className="block text-xs font-medium uppercase tracking-wider text-[#6E655E] mb-1.5">
                 {t.ai.visualStyle}
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => setVisualStyle("sketch")}
+                  onClick={() => setVisualStyle("faceless_illustration")}
                   className={`text-left px-3.5 py-2.5 rounded-xl border text-xs transition-all ${
-                    visualStyle === "sketch"
+                    visualStyle === "faceless_illustration"
                       ? "border-[#1C1917] bg-[#1C1917] text-white font-medium"
                       : "border-[#DDD5CA] bg-[#FBF9F6] text-[#443E38] hover:border-[#B8ACA0]"
                   }`}
                 >
-                  {t.ai.sketchOption}
+                  {t.ai.facelessOption}
                 </button>
                 <button
                   type="button"
@@ -264,6 +266,17 @@ export function AiPoseModal({
                   }`}
                 >
                   {t.ai.photoOption}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisualStyle("sketch")}
+                  className={`text-left px-3.5 py-2.5 rounded-xl border text-xs transition-all ${
+                    visualStyle === "sketch"
+                      ? "border-[#1C1917] bg-[#1C1917] text-white font-medium"
+                      : "border-[#DDD5CA] bg-[#FBF9F6] text-[#443E38] hover:border-[#B8ACA0]"
+                  }`}
+                >
+                  {t.ai.sketchOption}
                 </button>
               </div>
             </div>

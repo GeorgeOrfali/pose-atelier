@@ -1,6 +1,7 @@
 import {
   EDITORIAL_SKETCHES,
-  pickSketchByKeywords,
+  POSE_ILLUSTRATIONS,
+  pickArchetypeByKeywords,
   sanitizeSvg,
 } from "@/lib/svg-sketches";
 import type { GeneratedPoseSuggestion, Language } from "@/lib/types";
@@ -10,7 +11,7 @@ export interface PoseGenerationRequest {
   subjectCount: string;
   setting: string;
   vibe: string;
-  visualStyle: "sketch" | "editorial_photo";
+  visualStyle: "faceless_illustration" | "editorial_photo" | "sketch";
   language: Language;
   count: number;
 }
@@ -27,16 +28,88 @@ interface RawAiPoseItem {
   svgSketch?: string;
 }
 
-function buildPollinationsUrl(prompt: string, seed: number): string {
-  const safePrompt = encodeURIComponent(
-    `${prompt}, editorial photography reference, natural skin texture, warm gallery aesthetic, magazine composition, soft studio or natural daylight`
-  );
-  return `https://image.pollinations.ai/prompt/${safePrompt}?width=640&height=800&nologo=true&seed=${seed}`;
+const FACELESS_STYLE_PROMPT =
+  "clean modern faceless flat cel-shaded digital fashion illustration on pure solid white background, smooth featureless warm skin face with no eyes no nose no mouth no eyebrows, soft subtle jaw and neck shading, crisp layered hair highlights, realistic graceful hands and natural tailored clothing folds, warm neutral editorial color palette, App Store posing guide illustration style, no text, no watermark";
+
+function buildPollinationsUrl(
+  prompt: string,
+  style: "faceless_illustration" | "editorial_photo",
+  seed: number
+): string {
+  const fullPrompt =
+    style === "faceless_illustration"
+      ? `${FACELESS_STYLE_PROMPT}, ${prompt}, vertical 3:4 portrait framing`
+      : `${prompt}, editorial photography reference, natural skin texture, warm gallery aesthetic, magazine composition, soft studio or natural daylight`;
+  const safePrompt = encodeURIComponent(fullPrompt);
+  return `https://image.pollinations.ai/prompt/${safePrompt}?model=flux&width=768&height=1024&nologo=true&seed=${seed}`;
 }
 
-async function generateHuggingFacePhotoDataUrl(prompt: string): Promise<string | null> {
+async function generateGeminiImageDataUrl(
+  prompt: string,
+  style: "faceless_illustration" | "editorial_photo"
+): Promise<string | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const fullPrompt =
+    style === "faceless_illustration"
+      ? `Create a vertical 3:4 portrait illustration. ${FACELESS_STYLE_PROMPT}. Subject & pose: ${prompt}`
+      : `Create a vertical 3:4 editorial photography pose reference. ${prompt}, warm natural lighting, clean editorial composition, no text.`;
+
+  const imageModels = [
+    "gemini-2.5-flash-image-preview",
+    "gemini-2.5-flash-image",
+    "gemini-2.0-flash-exp-image-generation",
+  ];
+
+  for (const model of imageModels) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: fullPrompt }] }],
+            generationConfig: {
+              responseModalities: ["IMAGE", "TEXT"],
+            },
+          }),
+          signal: AbortSignal.timeout(16000),
+        }
+      );
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        candidates?: {
+          content?: {
+            parts?: { inlineData?: { mimeType?: string; data?: string } }[];
+          };
+        }[];
+      };
+      const parts = json.candidates?.[0]?.content?.parts ?? [];
+      const imgPart = parts.find((p) => p.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        const mime = imgPart.inlineData.mimeType || "image/png";
+        return `data:${mime};base64,${imgPart.inlineData.data}`;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+async function generateHuggingFacePhotoDataUrl(
+  prompt: string,
+  style: "faceless_illustration" | "editorial_photo"
+): Promise<string | null> {
   const token = process.env.HUGGINGFACE_API_KEY?.trim();
   if (!token) return null;
+
+  const inputs =
+    style === "faceless_illustration"
+      ? `${FACELESS_STYLE_PROMPT}, ${prompt}`
+      : `${prompt}, editorial photography pose reference, natural lighting, clean composition`;
 
   try {
     const res = await fetch(
@@ -47,9 +120,7 @@ async function generateHuggingFacePhotoDataUrl(prompt: string): Promise<string |
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          inputs: `${prompt}, editorial photography pose reference, natural lighting, clean composition`,
-        }),
+        body: JSON.stringify({ inputs }),
         signal: AbortSignal.timeout(18000),
       }
     );
@@ -491,12 +562,11 @@ export async function generatePoseSuggestions(
 
       const rawCleanSvg = sanitizeSvg(item.svgSketch);
       const pathCount = rawCleanSvg ? (rawCleanSvg.match(/<path\b/gi) ?? []).length : 0;
-      const archetypeKey = item.sketchArchetype as keyof typeof EDITORIAL_SKETCHES | undefined;
-      const baseSvg =
-        rawCleanSvg && pathCount >= 8
-          ? rawCleanSvg
-          : (archetypeKey && EDITORIAL_SKETCHES[archetypeKey]) ||
-            pickSketchByKeywords(`${title} ${tags.join(" ")} ${req.shootType}`, index);
+      const archetypeKey =
+        item.sketchArchetype && item.sketchArchetype in EDITORIAL_SKETCHES
+          ? (item.sketchArchetype as keyof typeof EDITORIAL_SKETCHES)
+          : pickArchetypeByKeywords(`${title} ${tags.join(" ")} ${req.shootType}`, index);
+      const baseSvg = rawCleanSvg && pathCount >= 8 ? rawCleanSvg : EDITORIAL_SKETCHES[archetypeKey];
 
       // Personalize the bottom storyboard caption on the SVG with this pose's framing
       const safeCaption = `${framing.toUpperCase().slice(0, 32)}`.replace(/[<>&"']/g, "");
@@ -505,12 +575,31 @@ export async function generatePoseSuggestions(
         : baseSvg;
 
       let imageUrl: string | null = null;
-      if (normalizedReq.visualStyle === "editorial_photo") {
+      if (normalizedReq.visualStyle === "sketch") {
+        // Instant built-in faceless cel-shaded editorial illustration (zero wait, 100% free)
+        imageUrl = POSE_ILLUSTRATIONS[archetypeKey];
+      } else if (
+        normalizedReq.visualStyle === "faceless_illustration" ||
+        normalizedReq.visualStyle === "editorial_photo"
+      ) {
         const promptText =
           item.imagePrompt?.trim() ||
           `${title}, ${req.shootType}, ${req.setting}, ${req.vibe}`;
-        const hfPhoto = await generateHuggingFacePhotoDataUrl(promptText);
-        imageUrl = hfPhoto || buildPollinationsUrl(promptText, Date.now() + index * 37);
+        const geminiImg = await generateGeminiImageDataUrl(
+          promptText,
+          normalizedReq.visualStyle
+        );
+        const hfImg = geminiImg
+          ? null
+          : await generateHuggingFacePhotoDataUrl(promptText, normalizedReq.visualStyle);
+        imageUrl =
+          geminiImg ||
+          hfImg ||
+          buildPollinationsUrl(
+            promptText,
+            normalizedReq.visualStyle,
+            Date.now() + index * 37
+          );
       }
 
       return {
@@ -522,7 +611,7 @@ export async function generatePoseSuggestions(
         tags,
         imageUrl,
         svgSketch: sanitizedSvg,
-        source: normalizedReq.visualStyle === "editorial_photo" ? "ai_photo" : "ai_sketch",
+        source: normalizedReq.visualStyle === "sketch" ? "ai_sketch" : "ai_photo",
       };
     })
   );

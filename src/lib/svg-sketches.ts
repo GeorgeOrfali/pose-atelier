@@ -14,6 +14,64 @@ export type SketchArchetype =
   | "stool_profile"
   | "couples_walk";
 
+export const POSE_ILLUSTRATIONS: Record<SketchArchetype, string> = {
+  over_shoulder: "/poses/over-shoulder.jpg",
+  seated_window: "/poses/seated-window.jpg",
+  editorial_walk: "/poses/editorial-walk.jpg",
+  couples_embrace: "/poses/couples-embrace.jpg",
+  collarbone_closeup: "/poses/collarbone-closeup.jpg",
+  leaning_wall: "/poses/leaning-wall.jpg",
+  stool_profile: "/poses/stool-profile.jpg",
+  couples_walk: "/poses/couples-walk.jpg",
+};
+
+export function pickArchetypeByKeywords(text: string, index = 0): SketchArchetype {
+  const lower = text.toLowerCase();
+  if (
+    lower.includes("couple") ||
+    lower.includes("par") ||
+    lower.includes("wedding") ||
+    lower.includes("bröllop") ||
+    lower.includes("bride") ||
+    lower.includes("brud")
+  ) {
+    if (
+      lower.includes("walk") ||
+      lower.includes("promenad") ||
+      lower.includes("outdoor") ||
+      lower.includes("utomhus")
+    ) {
+      return "couples_walk";
+    }
+    return "couples_embrace";
+  }
+  if (lower.includes("seat") || lower.includes("sit") || lower.includes("window") || lower.includes("fönster") || lower.includes("bench")) {
+    return "seated_window";
+  }
+  if (lower.includes("stool") || lower.includes("pall") || lower.includes("chair")) {
+    return "stool_profile";
+  }
+  if (lower.includes("close") || lower.includes("närbild") || lower.includes("beauty") || lower.includes("headshot") || lower.includes("ring") || lower.includes("collar")) {
+    return "collarbone_closeup";
+  }
+  if (lower.includes("walk") || lower.includes("stride") || lower.includes("motion") || lower.includes("rörelse") || lower.includes("coat")) {
+    return "editorial_walk";
+  }
+  if (lower.includes("suit") || lower.includes("groom") || lower.includes("tux") || lower.includes("man") || lower.includes("wall") || lower.includes("lean") || lower.includes("branding")) {
+    return "leaning_wall";
+  }
+  if (lower.includes("shoulder") || lower.includes("axel") || lower.includes("turn")) {
+    return "over_shoulder";
+  }
+
+  const keys = Object.keys(POSE_ILLUSTRATIONS) as SketchArchetype[];
+  return keys[index % keys.length];
+}
+
+export function pickIllustrationByKeywords(text: string, index = 0): string {
+  return POSE_ILLUSTRATIONS[pickArchetypeByKeywords(text, index)];
+}
+
 export const EDITORIAL_SKETCHES: Record<SketchArchetype, string> = {
   over_shoulder: `<svg viewBox="0 0 320 400" xmlns="http://www.w3.org/2000/svg" fill="none">
   <defs>

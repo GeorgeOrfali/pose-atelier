@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, Upload, Sparkles, Trash2, EyeOff, Pencil, X, Check } from "lucide-react";
+import { Search, Upload, Sparkles, Trash2, EyeOff, Pencil, X, Check, Loader2 } from "lucide-react";
 import { getDictionary, POSE_TAG_PRESETS } from "@/lib/i18n";
 import type { GeneratedPoseSuggestion, Language, LibraryPose, RuntimeStatus } from "@/lib/types";
 import { StudioShell } from "./StudioShell";
@@ -30,6 +30,7 @@ export function LibraryClient({
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [seeding, setSeeding] = useState(false);
 
   const [editingPose, setEditingPose] = useState<LibraryPose | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -104,6 +105,21 @@ export function LibraryClient({
     }
   }
 
+  async function handleLoadStarterPack() {
+    setSeeding(true);
+    try {
+      const res = await fetch("/api/library/seed", { method: "POST" });
+      if (res.ok) {
+        const data = (await res.json()) as { poses?: LibraryPose[] };
+        if (data.poses && data.poses.length > 0) {
+          setPoses((prev) => [...data.poses!, ...prev]);
+        }
+      }
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   function startEdit(pose: LibraryPose) {
     setEditingPose(pose);
     setEditTitle(pose.title);
@@ -146,7 +162,22 @@ export function LibraryClient({
           <p className="text-sm text-[#6E655E] mt-1">{t.library.subheading}</p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {poses.length < 8 && (
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={handleLoadStarterPack}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD5CA] bg-white text-[#443E38] hover:border-[#1C1917] px-3.5 py-2 text-xs font-medium transition-colors"
+            >
+              {seeding ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-[#A6752B]" />
+              )}
+              {language === "sv" ? "Ladda 8 startposeringar" : "Load 8 Starter Poses"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setAiOpen(true)}
@@ -208,9 +239,26 @@ export function LibraryClient({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#D8CFC3] bg-white/70 p-12 text-center space-y-2">
+        <div className="rounded-2xl border border-dashed border-[#D8CFC3] bg-white/70 p-12 text-center space-y-3">
           <h2 className="font-serif text-2xl text-[#1C1917]">{t.library.emptyTitle}</h2>
           <p className="text-sm text-[#6E655E]">{t.library.emptyDesc}</p>
+          {poses.length === 0 && (
+            <button
+              type="button"
+              disabled={seeding}
+              onClick={handleLoadStarterPack}
+              className="inline-flex items-center gap-2 rounded-full bg-[#1C1917] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#332E2A] disabled:opacity-60 mt-2"
+            >
+              {seeding ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-[#E8C4A0]" />
+              )}
+              {language === "sv"
+                ? "Ladda 8 färdiga poseringsillustrationer"
+                : "Load 8 Faceless Editorial Starter Poses"}
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">

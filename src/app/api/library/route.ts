@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isPhotographerAuthenticated } from "@/lib/auth";
 import { getRepository } from "@/lib/storage";
+import { persistImageUrlIfNeeded } from "@/lib/storage/persist-image";
 import { sanitizeSvg } from "@/lib/svg-sketches";
 import type { PoseSource } from "@/lib/types";
 
@@ -33,11 +34,12 @@ export async function POST(request: Request) {
     }
 
     const repo = getRepository();
+    const persistedUrl = await persistImageUrlIfNeeded(body.imageUrl, body.title);
     const pose = await repo.createLibraryPose({
       title: body.title.trim(),
       clientCue: body.clientCue?.trim() || "",
       photographerNote: body.photographerNote?.trim() || "",
-      imageUrl: body.imageUrl ?? null,
+      imageUrl: persistedUrl,
       svgSketch: sanitizeSvg(body.svgSketch),
       tags: Array.isArray(body.tags) ? body.tags.map((t) => t.trim()).filter(Boolean) : [],
       source: body.source ?? "upload",

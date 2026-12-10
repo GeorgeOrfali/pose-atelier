@@ -28,9 +28,9 @@ export function PoseVisual({
   return (
     <div
       onClick={onClick}
-      className={`relative overflow-hidden bg-[#F5F0E8] select-none ${aspectClass} ${
-        onClick ? "cursor-zoom-in" : ""
-      } ${className}`}
+      className={`relative overflow-hidden select-none ${
+        showImage ? "bg-white" : "bg-[#F5F0E8]"
+      } ${aspectClass} ${onClick ? "cursor-zoom-in" : ""} ${className}`}
     >
       {showImage ? (
         <>
@@ -48,7 +48,7 @@ export function PoseVisual({
             loading="lazy"
             onLoad={() => setImgLoaded(true)}
             onError={() => setImgFailed(true)}
-            className={`w-full h-full object-cover transition-opacity duration-300 ${
+            className={`w-full h-full object-cover object-top transition-opacity duration-300 ${
               imgLoaded ? "opacity-100" : "opacity-0"
             }`}
           />

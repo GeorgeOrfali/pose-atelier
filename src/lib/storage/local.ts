@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import { EDITORIAL_SKETCHES } from "@/lib/svg-sketches";
+import { EDITORIAL_SKETCHES, POSE_ILLUSTRATIONS } from "@/lib/svg-sketches";
 import type {
   ClientInspiration,
   CommentAuthorRole,
@@ -80,7 +80,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Turn your body 45° away from the camera, drop your front shoulder slightly, and glance softly back over your shoulder with a relaxed jaw.",
       photographerNote:
         "85mm f/2.0 · Key softbox 45° camera-right · Shoot just above eye level to lengthen the neck.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.over_shoulder,
       svgSketch: EDITORIAL_SKETCHES.over_shoulder,
       tags: ["Portrait", "Editorial", "Studio", "Standing"],
       source: "ai_sketch",
@@ -93,7 +93,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Sit sideways on the bench near the window, lean gently forward with one elbow resting on your knee, and look softly toward the daylight.",
       photographerNote:
         "50mm f/1.8 · Natural side-light from north window · Expose for highlights, keep shadow side rich.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.seated_window,
       svgSketch: EDITORIAL_SKETCHES.seated_window,
       tags: ["Portrait", "Seated", "Natural Light", "Editorial"],
       source: "ai_sketch",
@@ -106,7 +106,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Walk slowly toward the camera at an easy pace, let your coat catch a little air, and glance slightly off-lens as you take a long step.",
       photographerNote:
         "35mm f/2.8 · 1/640s continuous AF · Capture when the front foot just clears the ground.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.editorial_walk,
       svgSketch: EDITORIAL_SKETCHES.editorial_walk,
       tags: ["Editorial", "Standing", "Outdoor", "Motion"],
       source: "ai_sketch",
@@ -119,7 +119,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Step close, wrap one arm softly around each other's waist, close your eyes for a breath, and let your foreheads rest gently together.",
       photographerNote:
         "85mm f/1.8 · Golden hour backlight · Step back so they have space to settle into the moment.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.couples_embrace,
       svgSketch: EDITORIAL_SKETCHES.couples_embrace,
       tags: ["Couples", "Close-up", "Outdoor", "Intimate"],
       source: "ai_sketch",
@@ -132,7 +132,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Bring your fingers lightly to your collarbone with relaxed wrists—almost hovering rather than pressing—and keep a calm, open gaze.",
       photographerNote:
         "85mm f/2.2 · Large octabox overhead + silver bounce below · Watch finger angle so edges stay slender.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.collarbone_closeup,
       svgSketch: EDITORIAL_SKETCHES.collarbone_closeup,
       tags: ["Portrait", "Close-up", "Studio", "Beauty"],
       source: "ai_sketch",
@@ -145,7 +145,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Rest one shoulder blade lightly against the wall, tuck one thumb into your pocket, and bend your outside knee with the heel resting back.",
       photographerNote:
         "50mm f/2.5 · Open shade against warm plaster · Keep vertical wall lines straight in frame.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.leaning_wall,
       svgSketch: EDITORIAL_SKETCHES.leaning_wall,
       tags: ["Editorial", "Standing", "Outdoor", "Branding"],
       source: "ai_sketch",
@@ -158,7 +158,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Sit near the front edge of the stool with one foot on the floor and the other hooked on the rung, resting one hand effortlessly on the seat.",
       photographerNote:
         "50mm f/4.0 · Single feathered key light on seamless paper · Great for crisp editorial full-body.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.stool_profile,
       svgSketch: EDITORIAL_SKETCHES.stool_profile,
       tags: ["Portrait", "Seated", "Studio", "Branding"],
       source: "ai_sketch",
@@ -171,7 +171,7 @@ function buildSeedDatabase(): LocalDatabase {
         "Walk side-by-side holding hands, bump shoulders playfully, and look over at each other mid-laugh rather than straight into the lens.",
       photographerNote:
         "35mm f/2.0 · Walk backwards ahead of them · Cue a quiet prompt so the laughter feels genuine.",
-      imageUrl: null,
+      imageUrl: POSE_ILLUSTRATIONS.couples_walk,
       svgSketch: EDITORIAL_SKETCHES.couples_walk,
       tags: ["Couples", "Outdoor", "Motion", "Standing"],
       source: "ai_sketch",
@@ -221,7 +221,7 @@ function buildSeedDatabase(): LocalDatabase {
             title: "Over-the-Shoulder Turn",
             clientCue: libraryPoses[0].clientCue,
             photographerNote: libraryPoses[0].photographerNote,
-            imageUrl: null,
+            imageUrl: POSE_ILLUSTRATIONS.over_shoulder,
             svgSketch: EDITORIAL_SKETCHES.over_shoulder,
             tags: ["Portrait", "Editorial", "Studio"],
             source: "library",
@@ -256,7 +256,7 @@ function buildSeedDatabase(): LocalDatabase {
             title: "Studio Stool Staggered Lines",
             clientCue: libraryPoses[6].clientCue,
             photographerNote: libraryPoses[6].photographerNote,
-            imageUrl: null,
+            imageUrl: POSE_ILLUSTRATIONS.stool_profile,
             svgSketch: EDITORIAL_SKETCHES.stool_profile,
             tags: ["Portrait", "Seated", "Studio"],
             source: "library",
@@ -274,7 +274,7 @@ function buildSeedDatabase(): LocalDatabase {
             title: "Collarbone Soft Hand Close-Up",
             clientCue: libraryPoses[4].clientCue,
             photographerNote: libraryPoses[4].photographerNote,
-            imageUrl: null,
+            imageUrl: POSE_ILLUSTRATIONS.collarbone_closeup,
             svgSketch: EDITORIAL_SKETCHES.collarbone_closeup,
             tags: ["Portrait", "Close-up", "Studio"],
             source: "library",
@@ -301,7 +301,7 @@ function buildSeedDatabase(): LocalDatabase {
             title: "Window Light Seated Profile",
             clientCue: libraryPoses[1].clientCue,
             photographerNote: libraryPoses[1].photographerNote,
-            imageUrl: null,
+            imageUrl: POSE_ILLUSTRATIONS.seated_window,
             svgSketch: EDITORIAL_SKETCHES.seated_window,
             tags: ["Portrait", "Seated", "Natural Light"],
             source: "library",
@@ -354,7 +354,7 @@ function buildSeedDatabase(): LocalDatabase {
               "Stå tätt intill varandra, lägg en arm mjukt runt midjan, slut ögonen en sekund och vila pannorna lätt mot varandra.",
             photographerNote:
               "85mm f/1.8 · Motljus i gyllene timmen · Låt dem landa i stunden innan avtryck.",
-            imageUrl: null,
+            imageUrl: POSE_ILLUSTRATIONS.couples_embrace,
             svgSketch: EDITORIAL_SKETCHES.couples_embrace,
             tags: ["Couples", "Outdoor", "Close-up"],
             source: "library",
@@ -373,7 +373,7 @@ function buildSeedDatabase(): LocalDatabase {
             clientCue:
               "Promenera lugnt hand i hand mot kameran, titta på varandra och småskratta istället för att fokusera på linsen.",
             photographerNote: "35mm f/2.0 · 1/500s · Gå baklänges framför paret i mjukt motljus.",
-            imageUrl: null,
+            imageUrl: POSE_ILLUSTRATIONS.couples_walk,
             svgSketch: EDITORIAL_SKETCHES.couples_walk,
             tags: ["Couples", "Outdoor", "Motion"],
             source: "library",

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isPhotographerAuthenticated } from "@/lib/auth";
 import { getRepository } from "@/lib/storage";
+import { persistImageUrlIfNeeded } from "@/lib/storage/persist-image";
 import { sanitizeSvg } from "@/lib/svg-sketches";
 import type { PoseSource } from "@/lib/types";
 
@@ -45,6 +46,8 @@ export async function POST(
         : [];
       let libraryPoseId = item.libraryPoseId ?? null;
 
+      const persistedUrl = await persistImageUrlIfNeeded(item.imageUrl, item.title);
+
       if (item.saveToLibrary && !libraryPoseId) {
         const libSource: Exclude<PoseSource, "library"> =
           item.source === "ai_photo" || item.source === "ai_sketch" ? item.source : "upload";
@@ -52,7 +55,7 @@ export async function POST(
           title: item.title.trim(),
           clientCue: item.clientCue?.trim() || "",
           photographerNote: item.photographerNote?.trim() || "",
-          imageUrl: item.imageUrl ?? null,
+          imageUrl: persistedUrl,
           svgSketch: cleanSvg,
           tags,
           source: libSource,
@@ -67,7 +70,7 @@ export async function POST(
         title: item.title.trim(),
         clientCue: item.clientCue?.trim() || "",
         photographerNote: item.photographerNote?.trim() || "",
-        imageUrl: item.imageUrl ?? null,
+        imageUrl: persistedUrl,
         svgSketch: cleanSvg,
         tags,
         source: item.source ?? "upload",
