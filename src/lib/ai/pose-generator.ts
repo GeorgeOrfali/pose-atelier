@@ -15,6 +15,7 @@ export interface PoseGenerationRequest {
   visualStyle: "faceless_illustration" | "editorial_photo" | "sketch";
   language: Language;
   count: number;
+  skipLiveImages?: boolean;
 }
 
 interface RawAiPoseItem {
@@ -102,7 +103,7 @@ export async function generateLivePoseImage(
           },
           body: JSON.stringify({
             prompt: fullPrompt,
-            steps: 6,
+            steps: 4,
           }),
           signal: AbortSignal.timeout(24000),
         }
@@ -678,8 +679,9 @@ export async function generatePoseSuggestions(
 
       let imageUrl: string | null = POSE_ILLUSTRATIONS[archetypeKey];
       if (
-        normalizedReq.visualStyle === "faceless_illustration" ||
-        normalizedReq.visualStyle === "editorial_photo"
+        !normalizedReq.skipLiveImages &&
+        (normalizedReq.visualStyle === "faceless_illustration" ||
+          normalizedReq.visualStyle === "editorial_photo")
       ) {
         const live = await generateLivePoseImage(promptText, normalizedReq.visualStyle);
         if (live.dataUrl) {

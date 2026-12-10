@@ -3,7 +3,7 @@ import { isPhotographerAuthenticated } from "@/lib/auth";
 import { generatePoseSuggestions } from "@/lib/ai/pose-generator";
 import type { Language } from "@/lib/types";
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   if (!(await isPhotographerAuthenticated())) {
@@ -19,6 +19,7 @@ export async function POST(request: Request) {
       visualStyle?: "faceless_illustration" | "editorial_photo" | "sketch";
       language?: Language;
       count?: number;
+      skipLiveImages?: boolean;
     };
 
     const visualStyle =
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
       visualStyle,
       language: body.language === "sv" ? "sv" : "en",
       count: Number(body.count) || 4,
+      skipLiveImages: Boolean(body.skipLiveImages),
     });
 
     return NextResponse.json(result);

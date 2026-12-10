@@ -53,7 +53,7 @@ export function AiPoseModal({
   const [provider, setProvider] = useState<"gemini" | "local_preview" | null>(null);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [imageNotice, setImageNotice] = useState<string | null>(null);
-  const [regenIndex, setRegenIndex] = useState<number | null>(null);
+  const [loadingImageIndices, setLoadingImageIndices] = useState<Set<number>>(new Set());
   const [results, setResults] = useState<GeneratedPoseSuggestion[]>([]);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [saveToLibrary, setSaveToLibrary] = useState(true);
@@ -61,10 +61,51 @@ export function AiPoseModal({
 
   if (!open) return null;
 
+  async function fetchSinglePoseImage(
+    idx: number,
+    pose: GeneratedPoseSuggestion,
+    style: "faceless_illustration" | "editorial_photo"
+  ) {
+    setLoadingImageIndices((prev) => new Set(prev).add(idx));
+    try {
+      const res = await fetch("/api/ai/pose-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: pose.imagePrompt || `${pose.title}, ${pose.clientCue}`,
+          style,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        imageUrl?: string;
+        error?: string;
+      };
+      if (res.ok && data.imageUrl) {
+        setResults((prev) =>
+          prev.map((item, i) => (i === idx ? { ...item, imageUrl: data.imageUrl! } : item))
+        );
+      } else if (data.error) {
+        setImageNotice(data.error);
+      }
+    } catch {
+      // Keep fallback studio illustration quietly
+    } finally {
+      setLoadingImageIndices((prev) => {
+        const next = new Set(prev);
+        next.delete(idx);
+        return next;
+      });
+    }
+  }
+
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
     setGenerating(true);
     setError(null);
+    setImageNotice(null);
+    const useLiveImages =
+      visualStyle === "faceless_illustration" || visualStyle === "editorial_photo";
+
     try {
       const res = await fetch("/api/ai/poses", {
         method: "POST",
@@ -77,6 +118,7 @@ export function AiPoseModal({
           visualStyle,
           language: poseLang,
           count,
+          skipLiveImages: useLiveImages,
         }),
       });
       if (!res.ok) throw new Error("Generation failed");
@@ -91,9 +133,18 @@ export function AiPoseModal({
       setFallbackReason(data.fallbackReason ?? null);
       setImageNotice(data.imageNotice ?? null);
       setSelectedIndices(new Set(data.suggestions.map((_, i) => i)));
+      setGenerating(false);
+
+      // Stream each card's live illustration independently so requests never time out
+      if (useLiveImages) {
+        const styleMode: "faceless_illustration" | "editorial_photo" =
+          visualStyle === "editorial_photo" ? "editorial_photo" : "faceless_illustration";
+        data.suggestions.forEach((pose, idx) => {
+          void fetchSinglePoseImage(idx, pose, styleMode);
+        });
+      }
     } catch {
       setError("Could not generate pose ideas. Please try again.");
-    } finally {
       setGenerating(false);
     }
   }
@@ -111,28 +162,10 @@ export function AiPoseModal({
     e.stopPropagation();
     const pose = results[idx];
     if (!pose) return;
-    setRegenIndex(idx);
     setImageNotice(null);
-    try {
-      const res = await fetch("/api/ai/pose-image", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: pose.imagePrompt || `${pose.title}, ${pose.clientCue}`,
-          style: visualStyle === "editorial_photo" ? "editorial_photo" : "faceless_illustration",
-        }),
-      });
-      const data = (await res.json()) as { imageUrl?: string; error?: string };
-      if (!res.ok || !data.imageUrl) {
-        setImageNotice(data.error || "Could not regenerate image.");
-        return;
-      }
-      setResults((prev) =>
-        prev.map((item, i) => (i === idx ? { ...item, imageUrl: data.imageUrl! } : item))
-      );
-    } finally {
-      setRegenIndex(null);
-    }
+    const styleMode: "faceless_illustration" | "editorial_photo" =
+      visualStyle === "editorial_photo" ? "editorial_photo" : "faceless_illustration";
+    await fetchSinglePoseImage(idx, pose, styleMode);
   }
 
   async function handleConfirm() {
@@ -382,19 +415,25 @@ export function AiPoseModal({
                         title={pose.title}
                         aspectClass="aspect-[4/5]"
                       />
+                      {loadingImageIndices.has(idx) && (
+                        <div className="absolute inset-0 bg-white/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-xs text-[#575049]">
+                          <Loader2 className="w-5 h-5 animate-spin text-[#1C1917]" />
+                          <span>Illustrating pose...</span>
+                        </div>
+                      )}
                       <div className="absolute top-3 right-3 flex items-center gap-1.5">
                         {visualStyle !== "sketch" && (
                           <button
                             type="button"
-                            disabled={regenIndex === idx}
+                            disabled={loadingImageIndices.has(idx)}
                             onClick={(e) => handleRegenerateImage(e, idx)}
                             title="Regenerate picture"
                             className="h-7 px-2.5 rounded-full bg-white/95 hover:bg-white text-[#1C1917] border border-[#DDD5CA] inline-flex items-center gap-1 text-[11px] font-medium shadow-xs disabled:opacity-60"
                           >
                             <RefreshCw
-                              className={`w-3 h-3 ${regenIndex === idx ? "animate-spin" : ""}`}
+                              className={`w-3 h-3 ${loadingImageIndices.has(idx) ? "animate-spin" : ""}`}
                             />
-                            {regenIndex === idx ? "..." : "Retry"}
+                            {loadingImageIndices.has(idx) ? "..." : "Retry"}
                           </button>
                         )}
                         <button
