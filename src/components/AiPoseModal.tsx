@@ -49,6 +49,7 @@ export function AiPoseModal({
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [provider, setProvider] = useState<"gemini" | "local_preview" | null>(null);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [results, setResults] = useState<GeneratedPoseSuggestion[]>([]);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [saveToLibrary, setSaveToLibrary] = useState(true);
@@ -78,9 +79,11 @@ export function AiPoseModal({
       const data = (await res.json()) as {
         suggestions: GeneratedPoseSuggestion[];
         provider: "gemini" | "local_preview";
+        fallbackReason?: string;
       };
       setResults(data.suggestions);
       setProvider(data.provider);
+      setFallbackReason(data.fallbackReason ?? null);
       setSelectedIndices(new Set(data.suggestions.map((_, i) => i)));
     } catch {
       setError("Could not generate pose ideas. Please try again.");
@@ -296,7 +299,13 @@ export function AiPoseModal({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              {provider === "gemini" ? t.ai.geminiAiBanner : t.ai.localAiBanner}
+              <span>
+                {provider === "gemini"
+                  ? t.ai.geminiAiBanner
+                  : fallbackReason
+                    ? `Fallback preview active (${fallbackReason})`
+                    : t.ai.localAiBanner}
+              </span>
             </div>
           )}
 

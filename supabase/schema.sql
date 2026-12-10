@@ -120,3 +120,9 @@ drop policy if exists "Public Read Pose Images" on storage.objects;
 create policy "Public Read Pose Images"
   on storage.objects for select
   using (bucket_id = 'pose-images');
+
+-- 8. Grant full table/sequence access to service_role (required on newer Supabase projects)
+grant usage on schema public to service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+

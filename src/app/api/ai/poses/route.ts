@@ -3,6 +3,8 @@ import { isPhotographerAuthenticated } from "@/lib/auth";
 import { generatePoseSuggestions } from "@/lib/ai/pose-generator";
 import type { Language } from "@/lib/types";
 
+export const maxDuration = 30;
+
 export async function POST(request: Request) {
   if (!(await isPhotographerAuthenticated())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

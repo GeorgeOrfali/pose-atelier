@@ -64,18 +64,22 @@ async function generateHuggingFacePhotoDataUrl(prompt: string): Promise<string |
   }
 }
 
-async function callGeminiFreeTier(req: PoseGenerationRequest): Promise<RawAiPoseItem[] | null> {
+async function callGeminiFreeTier(
+  req: PoseGenerationRequest
+): Promise<{ items: RawAiPoseItem[] | null; reason?: string; model?: string }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey) {
+    return { items: null, reason: "GEMINI_API_KEY is not configured in environment variables." };
+  }
 
   const langInstruction =
     req.language === "sv"
       ? "Write title, clientCue, photographerNote, framing, and lighting in natural, warm Swedish (Svenska). Keep tags in English (1-2 words each like Portrait, Editorial, Seated, Outdoor, Couples)."
       : "Write title, clientCue, photographerNote, framing, and lighting in warm, editorial English.";
 
-  const prompt = `You are an experienced editorial portrait photographer and creative director preparing a pre-shoot pose board for a customer.
+  const prompt = `You are an experienced editorial portrait photographer preparing a pre-shoot pose board for a customer.
 
-Generate exactly ${req.count} distinct, practical photography pose suggestions tailored to:
+Generate exactly ${req.count} distinct, creative, practical photography pose suggestions tailored to:
 - Shoot Type: ${req.shootType}
 - Subjects: ${req.subjectCount}
 - Setting & Lighting: ${req.setting || "Soft natural daylight / minimal studio"}
@@ -83,23 +87,32 @@ Generate exactly ${req.count} distinct, practical photography pose suggestions t
 
 ${langInstruction}
 
-Return ONLY a valid JSON array (no markdown fences, no commentary) where each item has:
+Return ONLY a valid JSON array (no markdown fences) where each object has:
 {
   "title": "Short evocative pose title (3-6 words)",
-  "clientCue": "Warm, encouraging 1-2 sentence posing cue spoken directly to the client (easy to understand, no camera jargon)",
+  "clientCue": "Warm, encouraging 1-2 sentence posing direction spoken directly to the client (no camera jargon)",
   "photographerNote": "Concise private photographer note with lens focal length, aperture, camera angle, and lighting tip",
-  "framing": "e.g. Medium close-up / Full length / 3/4 portrait",
+  "framing": "Short framing label (e.g. 85MM CLOSE-UP, 50MM SEATED, 35MM FULL LENGTH)",
   "lighting": "e.g. 45° feathered window side-light",
   "tags": ["Tag1", "Tag2", "Tag3"],
   "imagePrompt": "Clean English photography prompt describing the pose, framing, and lighting for visual reference",
-  "sketchArchetype": "Choose the closest pose archetype from: over_shoulder | seated_window | editorial_walk | couples_embrace | collarbone_closeup | leaning_wall | stool_profile | couples_walk",
-  "svgSketch": "A realistic editorial fashion-illustration style inline <svg viewBox='0 0 320 400' xmlns='http://www.w3.org/2000/svg' fill='none'>...</svg> with warm radial/linear gradient backdrop (#FDFBF7 to #E6DDD0), proportional human figure anatomy drawn with smooth cubic Bezier paths (#26201D stroke-width 1.3-1.5), natural clothing drapery, realistic facial features, hair volume, and soft translucent sepia/charcoal shadow washes (fill-opacity 0.14-0.25) showing directional light. Never draw stick figures."
+  "sketchArchetype": "One of: over_shoulder | seated_window | editorial_walk | couples_embrace | collarbone_closeup | leaning_wall | stool_profile | couples_walk"
 }`;
 
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const models = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastReason = "Gemini API request failed";
 
   for (const model of models) {
     try {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.9,
+        maxOutputTokens: 2048,
+        responseMimeType: "application/json",
+      };
+      if (model.startsWith("gemini-2.5")) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
@@ -107,33 +120,41 @@ Return ONLY a valid JSON array (no markdown fences, no commentary) where each it
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.85,
-              responseMimeType: "application/json",
-            },
+            generationConfig,
           }),
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(18000),
         }
       );
 
-      if (!response.ok) continue;
+      if (!response.ok) {
+        const errText = await response.text().catch(() => "");
+        lastReason = `${model} returned HTTP ${response.status}: ${errText.slice(0, 180)}`;
+        console.error("Gemini error:", lastReason);
+        continue;
+      }
       const json = (await response.json()) as {
         candidates?: { content?: { parts?: { text?: string }[] } }[];
       };
       const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) continue;
+      if (!text) {
+        lastReason = `${model} returned empty content`;
+        continue;
+      }
 
       const cleaned = text.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
       const parsed = JSON.parse(cleaned);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as RawAiPoseItem[];
+        return { items: parsed as RawAiPoseItem[], model };
       }
-    } catch {
+      lastReason = `${model} returned unexpected JSON format`;
+    } catch (err) {
+      lastReason = `${model}: ${err instanceof Error ? err.message : "request error"}`;
+      console.error("Gemini exception:", lastReason);
       continue;
     }
   }
 
-  return null;
+  return { items: null, reason: lastReason };
 }
 
 function buildLocalPreviewSuggestions(req: PoseGenerationRequest): RawAiPoseItem[] {
@@ -397,13 +418,17 @@ function buildLocalPreviewSuggestions(req: PoseGenerationRequest): RawAiPoseItem
 
 export async function generatePoseSuggestions(
   req: PoseGenerationRequest
-): Promise<{ suggestions: GeneratedPoseSuggestion[]; provider: "gemini" | "local_preview" }> {
+): Promise<{
+  suggestions: GeneratedPoseSuggestion[];
+  provider: "gemini" | "local_preview";
+  fallbackReason?: string;
+}> {
   const safeCount = Math.max(1, Math.min(6, Number(req.count) || 4));
   const normalizedReq: PoseGenerationRequest = { ...req, count: safeCount };
 
-  const geminiItems = await callGeminiFreeTier(normalizedReq);
-  const provider: "gemini" | "local_preview" = geminiItems ? "gemini" : "local_preview";
-  const rawItems = geminiItems ?? buildLocalPreviewSuggestions(normalizedReq);
+  const geminiResult = await callGeminiFreeTier(normalizedReq);
+  const provider: "gemini" | "local_preview" = geminiResult.items ? "gemini" : "local_preview";
+  const rawItems = geminiResult.items ?? buildLocalPreviewSuggestions(normalizedReq);
 
   const suggestions: GeneratedPoseSuggestion[] = await Promise.all(
     rawItems.slice(0, safeCount).map(async (item, index) => {
@@ -422,14 +447,19 @@ export async function generatePoseSuggestions(
           : ["Portrait", "Editorial"];
 
       const rawCleanSvg = sanitizeSvg(item.svgSketch);
-      // Prefer our high-craft anatomical editorial illustration if Gemini returns a minimal/stick-figure SVG
       const pathCount = rawCleanSvg ? (rawCleanSvg.match(/<path\b/gi) ?? []).length : 0;
       const archetypeKey = item.sketchArchetype as keyof typeof EDITORIAL_SKETCHES | undefined;
-      const sanitizedSvg =
+      const baseSvg =
         rawCleanSvg && pathCount >= 8
           ? rawCleanSvg
           : (archetypeKey && EDITORIAL_SKETCHES[archetypeKey]) ||
             pickSketchByKeywords(`${title} ${tags.join(" ")} ${req.shootType}`, index);
+
+      // Personalize the bottom storyboard caption on the SVG with this pose's framing
+      const safeCaption = `${framing.toUpperCase().slice(0, 32)}`.replace(/[<>&"']/g, "");
+      const sanitizedSvg = safeCaption
+        ? baseSvg.replace(/(<text[^>]*>)[^<]*(<\/text>)/i, `$1${safeCaption}$2`)
+        : baseSvg;
 
       let imageUrl: string | null = null;
       if (normalizedReq.visualStyle === "editorial_photo") {
@@ -454,5 +484,9 @@ export async function generatePoseSuggestions(
     })
   );
 
-  return { suggestions, provider };
+  return {
+    suggestions,
+    provider,
+    fallbackReason: provider === "local_preview" ? geminiResult.reason : undefined,
+  };
 }
