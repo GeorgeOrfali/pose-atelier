@@ -1,3 +1,4 @@
+import { InferenceClient } from "@huggingface/inference";
 import {
   EDITORIAL_SKETCHES,
   POSE_ILLUSTRATIONS,
@@ -67,55 +68,47 @@ export async function generateLivePoseImage(
       ? `${FACELESS_STYLE_PROMPT}, ${prompt}, vertical 3:4 portrait framing`
       : `${prompt}, editorial photography pose reference, natural lighting, warm gallery aesthetic, clean vertical 3:4 composition, no text`;
 
-  let lastError: string | undefined;
+  const errors: string[] = [];
 
-  // 1. Hugging Face Free Tier (FLUX.1-schnell via current router.huggingface.co)
+  // 1. Hugging Face Free Tier via official InferenceClient (provider: "auto" routes to active Inference Providers)
   const hfToken = process.env.HUGGINGFACE_API_KEY?.trim();
   if (hfToken) {
-    const hfEndpoints = [
-      "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell",
-      "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell",
+    const hf = new InferenceClient(hfToken);
+    const hfModels = [
+      "black-forest-labs/FLUX.1-schnell",
+      "black-forest-labs/FLUX.1-dev",
+      "stabilityai/stable-diffusion-xl-base-1.0",
     ];
-    for (const url of hfEndpoints) {
+    for (const model of hfModels) {
       try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${hfToken}`,
-            "Content-Type": "application/json",
-            Accept: "image/jpeg",
-          },
-          body: JSON.stringify({
+        const dataUrl = await hf.textToImage(
+          {
+            model,
             inputs: fullPrompt,
+            provider: "auto",
             parameters: {
               width: 768,
               height: 1024,
-              num_inference_steps: 4,
+              num_inference_steps: model.includes("schnell") ? 4 : 20,
             },
-          }),
-          signal: AbortSignal.timeout(22000),
-        });
-        if (!res.ok) {
-          const msg = await res.text().catch(() => "");
-          lastError = `Hugging Face HTTP ${res.status}: ${msg.slice(0, 120)}`;
-          console.error(lastError);
-          continue;
+          },
+          { outputType: "dataUrl", signal: AbortSignal.timeout(24000) }
+        );
+        if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
+          return { dataUrl, engine: "huggingface" };
         }
-        const contentType = res.headers.get("content-type") || "image/jpeg";
-        if (!contentType.startsWith("image/")) continue;
-        const buffer = await res.arrayBuffer();
-        const base64 = Buffer.from(buffer).toString("base64");
-        return { dataUrl: `data:${contentType};base64,${base64}`, engine: "huggingface" };
       } catch (err) {
-        lastError = `Hugging Face: ${err instanceof Error ? err.message : "timeout"}`;
-        console.error(lastError);
+        const msg = err instanceof Error ? err.message : "request failed";
+        const entry = `Hugging Face (${model}): ${msg.slice(0, 140)}`;
+        console.error(entry);
+        errors.push(entry);
       }
     }
   }
 
   // 2. Gemini Native Image Generation (auto-discovered on GEMINI_API_KEY)
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  if (geminiKey) {
+  if (geminiKey && !hfToken) {
     const imageModels = await discoverGeminiImageModels(geminiKey);
     for (const model of imageModels) {
       try {
@@ -133,7 +126,7 @@ export async function generateLivePoseImage(
         );
         if (!res.ok) {
           const msg = await res.text().catch(() => "");
-          lastError = `${model} HTTP ${res.status}: ${msg.slice(0, 120)}`;
+          errors.push(`${model} HTTP ${res.status}: ${msg.slice(0, 120)}`);
           continue;
         }
         const json = (await res.json()) as {
@@ -150,7 +143,7 @@ export async function generateLivePoseImage(
           return { dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`, engine: "gemini" };
         }
       } catch (err) {
-        lastError = `${model}: ${err instanceof Error ? err.message : "error"}`;
+        errors.push(`${model}: ${err instanceof Error ? err.message : "error"}`);
       }
     }
   }
@@ -158,7 +151,7 @@ export async function generateLivePoseImage(
   return {
     dataUrl: null,
     error:
-      lastError ||
+      errors[0] ||
       "Add a free HUGGINGFACE_API_KEY in Vercel to generate custom live FLUX illustrations (showing matched studio illustrations for now).",
   };
 }
@@ -229,7 +222,7 @@ Return ONLY a valid JSON array (no markdown fences) where each object has:
 }`;
 
   const tried = new Set<string>();
-  const initialModels = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+  const initialModels = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"];
   let lastReason = "Gemini API request failed";
 
   async function tryModel(model: string): Promise<RawAiPoseItem[] | null> {
